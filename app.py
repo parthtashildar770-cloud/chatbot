@@ -8,6 +8,7 @@ Run:  python app.py   ->  http://127.0.0.1:5000
 Set DEMO_MODE=1 to run without an API key (canned replies, for UI testing).
 """
 import os
+import re
 import json
 import uuid
 from datetime import datetime
@@ -59,21 +60,38 @@ def save_history(data: dict) -> None:
     HISTORY_FILE.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
+DEMO_TOPICS = [
+    (("admission", "apply", "eligib", "cutoff", "document"),
+     "## Admissions\n\n- Apply through the college portal or the state counselling process.\n- Keep ready: mark sheets, ID proof, photos and category certificate.\n- Dates and cut-offs change every year, so confirm with the admission office."),
+    (("course", "branch", "syllabus", "subject", "program", "department", "degree", "curriculum"),
+     "## Courses\n\nTypical engineering branches:\n\n- **CSE** (Computer Science and Engineering)\n- **ISE / IT**, **AI & ML**, **Data Science**\n- **ECE**, **EEE**, **Mechanical**, **Civil**\n\nThe syllabus for each semester is on the university site and the department notice board."),
+    (("hostel", "accommodation", "mess", "room", "warden"),
+     "## Hostel\n\n- Separate hostels for boys and girls, with rooms shared by 2 to 3 students.\n- Mess, Wi-Fi, laundry and study rooms are usually included.\n- Apply to the hostel office after admission; seats are limited, so apply early."),
+    (("library", "book", "journal"),
+     "## Library\n\n- Books can be borrowed with your college ID card.\n- Digital library and journals are available on campus Wi-Fi.\n- Check timings with the librarian; they are usually longer during exams."),
+    (("fee", "scholar", "payment", "tuition"),
+     "## Fees and scholarships\n\n- The fee structure is published by the accounts office each semester.\n- Merit and need-based scholarships are available; apply through the college portal.\n\nPlease confirm exact amounts with the college office."),
+    (("exam", "timetable", "time table", "result", "marks", "internal", "semester"),
+     "## Exams\n\n- Timetables appear on the notice board and portal about 2 weeks before exams.\n- Internal marks are shared by the department.\n- Results are published on the university website."),
+    (("placement", "job", "recruit", "package", "intern"),
+     "## Placements\n\nThe **placement cell** runs:\n\n- Aptitude and technical training\n- Mock interviews and resume reviews\n- Campus drives, mostly from July to December\n\nRegister with the cell in your pre-final year."),
+    (("bus", "transport", "canteen", "food", "sports", "club", "event", "fest", "wifi"),
+     "## Campus life\n\n- Bus routes and timings are with the transport office.\n- The canteen is open through the day.\n- Sports, clubs and annual fest details are on the student notice board."),
+    (("attendance",),
+     "## Attendance\n\nMost colleges need **75% attendance** to sit for exams. Medical leave needs a certificate submitted to the department."),
+]
+
+
 def demo_reply(msg: str) -> str:
-    m = msg.lower()
-    if "fee" in m or "scholar" in m:
-        return ("Fees and scholarships (demo reply)\n- Fee structure is published by the accounts office each semester.\n"
-                "- Merit and need-based scholarships are available; apply through the college portal.\n"
-                "Please confirm exact amounts with the college office.")
-    if "exam" in m or "timetable" in m:
-        return ("Exam timetables are released on the college notice board and portal about 2 weeks "
-                "before the exams. Check your department notice section for the latest schedule.")
-    if "placement" in m:
-        return ("## Placements overview\n\nThe **placement cell** helps students get jobs through campus drives.\n\n"
-                "- Aptitude and technical training\n- Mock interviews and resume reviews\n- Internships that can lead to offers\n\n"
-                "| Stage | When |\n|---|---|\n| Registration | Pre-final year |\n| Drives | July to December |\n\n"
-                "Check the college portal for exact dates.")
-    return ("Hello! I'm CampusBot. Ask me about admissions, courses, exams, fees, hostel, library or placements.")
+    """Canned answers used only when no API key is configured (demo mode)."""
+    m = re.sub(r"\bclg\b", "college", msg.lower())
+    for keys, answer in DEMO_TOPICS:
+        if any(k in m for k in keys):
+            return answer + "\n\n*(Demo mode: connect an API key for full AI answers.)*"
+    if re.search(r"\b(hi|hello|hey)\b", m):
+        return "Hello! I'm CampusBot. Ask me about admissions, courses, exams, fees, hostel, library or placements."
+    return ("I can help with:\n\n- Admissions\n- Courses and syllabus\n- Exams and results\n- Fees and scholarships\n"
+            "- Hostel and library\n- Placements\n\nTry asking about one of these.\n\n*(Demo mode: connect an API key for full AI answers.)*")
 
 
 # ---------- per-visitor privacy: each browser gets a random id cookie ----------
