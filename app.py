@@ -22,8 +22,18 @@ try:
 except ImportError:
     pass
 
-MODEL = os.getenv("OPENAI_MODEL", "gpt-4o-mini")
-DEMO_MODE = os.getenv("DEMO_MODE") == "1" or not os.getenv("OPENAI_API_KEY")
+GROQ_API_KEY = os.getenv("GROQ_API_KEY")
+OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")
+
+API_KEY = GROQ_API_KEY or OPENAI_API_KEY
+
+MODEL = (
+    os.getenv("GROQ_MODEL")
+    or os.getenv("OPENAI_MODEL")
+    or ("openai/gpt-oss-20b" if GROQ_API_KEY else "gpt-4o-mini")
+)
+
+DEMO_MODE = os.getenv("DEMO_MODE") == "1" or not API_KEY
 HISTORY_FILE = Path(__file__).parent / "history.json"
 MAX_TURNS = 20  # keep only the latest N messages sent to the model (cost control)
 
@@ -41,9 +51,17 @@ SYSTEM_PROMPT = (
 
 app = Flask(__name__)
 client = None
+
 if not DEMO_MODE:
     from openai import OpenAI
-    client = OpenAI(base_url=os.getenv("OPENAI_BASE_URL") or None)  # reads OPENAI_API_KEY from env
+
+    client = OpenAI(
+        api_key=API_KEY,
+        base_url=(
+            os.getenv("OPENAI_BASE_URL")
+            or ("https://api.groq.com/openai/v1" if GROQ_API_KEY else None)
+        )
+    )  # reads OPENAI_API_KEY from env
 
 
 # ---------- history storage (simple JSON file; one entry per conversation) ----------
