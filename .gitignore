@@ -1,0 +1,6 @@
+.env.example
+.env*
+!.env.example
+history.json
+venv/
+__pycache__/

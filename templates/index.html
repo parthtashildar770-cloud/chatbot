@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CampusBot - College Assistant</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<div class="app">
+  <aside id="sidebar">
+    <button id="newBtn" class="primary">+ New chat</button>
+    <h3>History</h3>
+    <ul id="historyList"></ul>
+  </aside>
+  <main>
+    <header>
+      <div><b>🎓 CampusBot</b><span class="sub"> College assistant {% if demo %}· demo mode{% endif %}</span></div>
+      <div class="tools">
+        <select id="lang" title="Reply language">
+          <option value="auto">Auto language</option><option>English</option><option>Hindi</option>
+          <option>Telugu</option><option>Tamil</option><option>Kannada</option><option>Spanish</option><option>French</option>
+        </select>
+        <button id="downloadBtn" title="Download transcript">⬇ Download</button>
+        <button id="clearBtn" title="Clear conversation">🗑 Clear</button>
+      </div>
+    </header>
+    <div id="chat" aria-live="polite"></div>
+    <form id="form">
+      <button type="button" id="micBtn" title="Voice input">🎤</button>
+      <input id="input" placeholder="Ask about admissions, exams, fees, hostel..." autocomplete="off">
+      <button class="primary" type="submit">Send</button>
+    </form>
+  </main>
+</div>
+<script src="/static/app.js"></script>
+</body>
+</html>
