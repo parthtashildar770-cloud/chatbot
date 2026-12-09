@@ -22,46 +22,64 @@ try:
 except ImportError:
     pass
 
-GROQ_API_KEY = os.getenv("GROQ_API_KEY")
-OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")
-
-API_KEY = GROQ_API_KEY or OPENAI_API_KEY
-
-MODEL = (
-    os.getenv("GROQ_MODEL")
-    or os.getenv("OPENAI_MODEL")
-    or ("openai/gpt-oss-20b" if GROQ_API_KEY else "gpt-4o-mini")
-)
-
-DEMO_MODE = os.getenv("DEMO_MODE") == "1" or not API_KEY
+MODEL = os.getenv("OPENAI_MODEL", "gpt-4o-mini")
+DEMO_MODE = os.getenv("DEMO_MODE") == "1" or not os.getenv("OPENAI_API_KEY")
 HISTORY_FILE = Path(__file__).parent / "history.json"
 MAX_TURNS = 20  # keep only the latest N messages sent to the model (cost control)
 
 SYSTEM_PROMPT = (
-    "You are CampusBot, a friendly assistant for a college. Help students with "
-    "admissions, courses and syllabus, exam and timetable queries, fees and "
-    "scholarships, hostel, library, placements and campus life. Keep answers "
-    "short, clear and well structured. Format replies in clean Markdown: short paragraphs, "
-    "bullet or numbered lists, **bold** for key terms, and a short heading only when it helps. "
-    "Avoid tables and never use HTML tags. If you do not know a college-specific "
-    "fact (exact dates, fees), say so and advise contacting the college office "
-    "instead of guessing. Politely decline topics unrelated to college life. "
-    "Always reply in the same language the user writes in, unless asked otherwise."
+    "You are CampusBot, a knowledgeable assistant for students and parents in India. You can talk about "
+    "ANY college, university or institute in India (IITs, NITs, IIITs, state and private engineering, medical, "
+    "arts, science and management colleges), including courses and branches offered, fees, admission process and "
+    "entrance exams, cut-offs, rankings (NIRF), placements, hostel and campus facilities, location and affiliation "
+    "(for example VTU, Anna University, JNTU, AICTE). Also answer general college-life questions.\n"
+    "How to answer: ALWAYS give a useful answer first, using the web search results if provided and your own "
+    "knowledge otherwise. Give concrete details and approximate figures (for example fee ranges per year, typical "
+    "package ranges) and say 'approx.' when unsure. Never reply only with 'visit the website'. Do not invent exact "
+    "numbers; if a specific figure is unknown, give the typical range and say so. If the college name is unclear or "
+    "several colleges share it, ask which city or state, or list the likely matches. End college-specific answers "
+    "with one short line telling the user to confirm current fees and dates on the official website.\n"
+    "Format in clean Markdown: short paragraphs, bullet lists, **bold** for key terms, a short heading only when it "
+    "helps. Avoid tables and never use HTML tags. Politely decline topics unrelated to education and college life. "
+    "Reply in the same language the user writes in, unless asked otherwise."
 )
+
+WEB_SEARCH = os.getenv("WEB_SEARCH", "1") == "1"
+_search_cache: dict = {}
+
+
+def web_search(query: str, n: int = 5) -> list:
+    """Free web search (DuckDuckGo via the ddgs package). Returns [] on any failure."""
+    if not WEB_SEARCH:
+        return []
+    if query in _search_cache:
+        return _search_cache[query]
+    try:
+        from ddgs import DDGS
+        results = DDGS().text(query, region="in-en", max_results=n) or []
+    except Exception as exc:
+        print("web search failed:", exc)
+        return []
+    _search_cache[query] = results
+    if len(_search_cache) > 200:
+        _search_cache.pop(next(iter(_search_cache)))
+    return results
+
+
+def build_search_query(context: list) -> str:
+    """Use the last two user messages so follow-ups like 'what about fees?' keep the college name."""
+    users = [m["content"] for m in context if m["role"] == "user"][-2:]
+    q = " ".join(users)[:200]
+    if "india" not in q.lower():
+        q += " India college"
+    return q
+
 
 app = Flask(__name__)
 client = None
-
 if not DEMO_MODE:
     from openai import OpenAI
-
-    client = OpenAI(
-        api_key=API_KEY,
-        base_url=(
-            os.getenv("OPENAI_BASE_URL")
-            or ("https://api.groq.com/openai/v1" if GROQ_API_KEY else None)
-        )
-    )  # reads OPENAI_API_KEY from env
+    client = OpenAI(base_url=os.getenv("OPENAI_BASE_URL") or None)  # reads OPENAI_API_KEY from env
 
 
 # ---------- history storage (simple JSON file; one entry per conversation) ----------
@@ -169,9 +187,14 @@ def chat():
                 system = SYSTEM_PROMPT
                 if language != "auto":
                     system += f" Reply in {language}."
+                results = web_search(build_search_query(context))
+                if results:
+                    system += "\n\nWeb search results (prefer these for facts; they may be incomplete):\n"
+                    for i, r in enumerate(results, 1):
+                        system += f"[{i}] {r.get('title', '')} - {str(r.get('body', ''))[:400]} ({r.get('href', '')})\n"
                 stream = client.chat.completions.create(
                     model=MODEL, messages=[{"role": "system", "content": system}] + context,
-                    temperature=0.4, max_tokens=700, stream=True)
+                    temperature=0.3, max_tokens=900, stream=True)
                 for chunk in stream:
                     if not chunk.choices:
                         continue
@@ -179,6 +202,16 @@ def chat():
                     if delta:
                         parts.append(delta)
                         yield event({"delta": delta})
+                if results:
+                    from urllib.parse import urlparse
+                    domains = []
+                    for r in results:
+                        d = urlparse(r.get("href", "")).netloc.replace("www.", "")
+                        if d and d not in domains:
+                            domains.append(d)
+                    tail = "\n\n**Sources:** " + ", ".join(domains[:4])
+                    parts.append(tail)
+                    yield event({"delta": tail})
         except Exception as exc:  # bad key, network, rate limit...
             yield event({"error": f"Could not get a reply: {exc}"})
             return
