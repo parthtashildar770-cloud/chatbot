@@ -39,8 +39,12 @@ SYSTEM_PROMPT = (
     "numbers; if a specific figure is unknown, give the typical range and say so. If the college name is unclear or "
     "several colleges share it, ask which city or state, or list the likely matches. End college-specific answers "
     "with one short line telling the user to confirm current fees and dates on the official website.\n"
+    "You are ALSO a general study assistant: answer any academic or subject question (programming, maths, "
+    "science, engineering subjects, exam preparation, career advice) fully and correctly, with clear steps and "
+    "examples, exactly as a good tutor would. Web search results, if provided, are only a helper for college "
+    "facts: ignore them whenever they are not relevant to the question.\n"
     "Format in clean Markdown: short paragraphs, bullet lists, **bold** for key terms, a short heading only when it "
-    "helps. Avoid tables and never use HTML tags. Politely decline topics unrelated to education and college life. "
+    "helps. Avoid tables and never use HTML tags. Politely decline only clearly harmful or inappropriate requests. "
     "Reply in the same language the user writes in, unless asked otherwise."
 )
 
@@ -66,12 +70,23 @@ def web_search(query: str, n: int = 5) -> list:
     return results
 
 
+COLLEGE_WORDS = re.compile(
+    r"\b(college|clg|university|institute|iit|iiit|nit|iim|aiims|vtu|jntu|anna univ|campus|nirf|ranking|"
+    r"fees?|cut ?-?off|admission|placements?|hostel|kcet|jee|neet|comedk|counselling|affiliat\w*|"
+    r"which college|best college)\b", re.I)
+
+
+def needs_search(text: str) -> bool:
+    """Only search the web for questions about specific colleges / admissions, never for subject questions."""
+    return bool(COLLEGE_WORDS.search(text))
+
+
 def build_search_query(context: list) -> str:
     """Use the last two user messages so follow-ups like 'what about fees?' keep the college name."""
     users = [m["content"] for m in context if m["role"] == "user"][-2:]
     q = " ".join(users)[:200]
     if "india" not in q.lower():
-        q += " India college"
+        q += " India"
     return q
 
 
@@ -147,6 +162,15 @@ def owned(history: dict) -> dict:
 
 
 # ---------- routes ----------
+@app.get("/status")
+def status():
+    """Diagnostic page: shows what the server sees (never the key itself)."""
+    key = os.getenv("OPENAI_API_KEY") or ""
+    return jsonify(demo_mode=DEMO_MODE, key_found=bool(key), key_length=len(key),
+                   key_looks_like=("gsk_" if key.startswith("gsk_") else "other" if key else "none"),
+                   base_url=os.getenv("OPENAI_BASE_URL"), model=MODEL, web_search=WEB_SEARCH)
+
+
 @app.route("/")
 def index():
     return render_template("index.html", demo=DEMO_MODE)
@@ -187,9 +211,9 @@ def chat():
                 system = SYSTEM_PROMPT
                 if language != "auto":
                     system += f" Reply in {language}."
-                results = web_search(build_search_query(context))
+                results = web_search(build_search_query(context)) if needs_search(user_text) else []
                 if results:
-                    system += "\n\nWeb search results (prefer these for facts; they may be incomplete):\n"
+                    system += "\n\nWeb search results (use only if relevant to the question; they may be incomplete or about a different college):\n"
                     for i, r in enumerate(results, 1):
                         system += f"[{i}] {r.get('title', '')} - {str(r.get('body', ''))[:400]} ({r.get('href', '')})\n"
                 stream = client.chat.completions.create(
